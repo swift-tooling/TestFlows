@@ -88,10 +88,20 @@ public extension TestFlowCLI {
             suite: suite,
             arguments: arguments
         )
+        var tags = arguments.tags
+        if let ref = arguments.changed {
+            let say: (String) -> Void = { line in
+                if !arguments.json && !arguments.quiet { print(line) }
+            }
+            if let changed = changedTags(suite: suite, ref: ref, say: say) {
+                guard !changed.isEmpty else { Foundation.exit(0) }
+                tags += changed.sorted()
+            }
+        }
         let results = await TestFlowRunner.run(
             suite: suite,
             names: selectedNames,
-            tags: arguments.tags,
+            tags: tags,
             configuration: arguments.runConfiguration(profile: profile)
         )
 
@@ -224,6 +234,8 @@ private extension TestFlowCLI {
         print("    flowtest --tag <tag>")
         print("    flowtest --skip-tag <tag>")
         print("    flowtest --match <text>")
+        print("    flowtest --changed               only the flows the unpushed changes touch")
+        print("    flowtest --changed=<ref>         only the flows the changes since <ref> touch")
         print("    flowtest --profile <profile>")
         print("    flowtest --plain")
         print("    flowtest --json")

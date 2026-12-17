@@ -19,6 +19,11 @@ public struct TestFlowArguments: Sendable, Hashable {
     public var snapshotMode: TestFlowSnapshotMode
     public var snapshotDirectory: String?
     public var lastRunFile: String?
+    /// Run only the flows the changed files touch (`TestFlowCoverage`):
+    /// `""` compares with the upstream's merge base, else with this ref.
+    /// `nil` runs as usual. From `--changed`, `--changed=<ref>` or
+    /// `TESTFLOWS_CHANGED`.
+    public var changed: String?
 
     public init(
         names: [String] = [],
@@ -37,7 +42,8 @@ public struct TestFlowArguments: Sendable, Hashable {
         failFast: Bool = false,
         snapshotMode: TestFlowSnapshotMode = .compare,
         snapshotDirectory: String? = nil,
-        lastRunFile: String? = nil
+        lastRunFile: String? = nil,
+        changed: String? = nil
     ) {
         self.names = names
         self.tags = tags
@@ -56,12 +62,22 @@ public struct TestFlowArguments: Sendable, Hashable {
         self.snapshotMode = snapshotMode
         self.snapshotDirectory = snapshotDirectory
         self.lastRunFile = lastRunFile
+        self.changed = changed
     }
 
+    /// `TESTFLOWS_CHANGED`: `1` (or empty) for the upstream's merge base, a ref
+    /// otherwise, `0` for off; a runner such as `sbm test --changed` sets it
+    /// without knowing the product.
+    public static let changedEnvironmentKey = "TESTFLOWS_CHANGED"
+
     public static func parse(
-        _ rawArguments: [String]
+        _ rawArguments: [String],
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Self {
         var arguments = Self()
+        if let value = environment[changedEnvironmentKey], value != "0" {
+            arguments.changed = value == "1" ? "" : value
+        }
         var index = rawArguments.startIndex
 
         while index < rawArguments.endIndex {
@@ -212,6 +228,20 @@ public struct TestFlowArguments: Sendable, Hashable {
                 } else {
                     index = valueIndex
                 }
+
+            case "--changed":
+                // bare: the upstream's merge base; a ref goes as --changed=<ref>,
+                // so a flow name after it stays a flow name
+                arguments.changed = ""
+                index = rawArguments.index(
+                    after: index
+                )
+
+            case let argument where argument.hasPrefix("--changed="):
+                arguments.changed = String(argument.dropFirst("--changed=".count))
+                index = rawArguments.index(
+                    after: index
+                )
 
             case "--match":
                 let valueIndex = rawArguments.index(
